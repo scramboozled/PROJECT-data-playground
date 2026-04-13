@@ -1,0 +1,21 @@
+# 1. FORCE DETECTION FOR ALL FILES
+# This tells GitHub to stop treating files as 'vendored' (libraries), 
+# 'generated' (compiled code), or 'documentation' (readmes).
+* -linguist-vendored
+* -linguist-generated
+* -linguist-documentation
+* linguist-detectable=true
+
+# 2. ENSURE SPECIFIC WEB/DATA LANGUAGES SHOW UP
+# These are often hidden by default.
+*.html linguist-detectable=true
+*.css linguist-detectable=true
+*.scss linguist-detectable=true
+*.js linguist-detectable=true
+*.json linguist-detectable=true
+*.sql linguist-detectable=true
+*.md linguist-detectable=true
+
+# 3. MANUAL LANGUAGE OVERRIDES (Optional)
+# If GitHub misidentifies a file, you can force it here:
+# *.myext language=python

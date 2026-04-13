@@ -1,0 +1,131 @@
+# ==============================================================================
+# PROJECT     : Data Playground
+# FILE NAME   : docker-compose.yml
+# CREATED BY  : Aadhawan Maadheshwaran
+# CREATED TIME: 2026-04-12 09:15:00
+# UPDATED TIME: 2026-04-12
+# VERSION     : 0.4.0
+# DEPENDENCIES: Docker Engine, Docker Compose v2.0+, .env file
+# COMMENT     : Container Stack -> Hadoop, Postgres, Sqoop
+#
+# SQOOP INSTALL (first time only):
+#   docker-compose --profile init up
+#
+# EVERY SUBSEQUENT START (sqoop already on volume, installer skipped):
+#   docker-compose up
+#
+# HOW IT WORKS:
+#   sqoop_installer has `profiles: [init]` — Docker Compose only starts it
+#   when --profile init is passed. After the first run, Sqoop lives on the
+#   persistent `sqoop_home` volume mounted into namenode + datanode.
+#   Never need --profile init again unless you wipe volumes with `down -v`.
+# ==============================================================================
+
+version: '3.8'
+
+services:
+
+  # ── One-shot Sqoop installer ───────────────────────────────────────────────
+  # FIRST TIME : docker-compose --profile init up
+  # AFTER THAT : docker-compose up          (this service is ignored entirely)
+  sqoop_installer:
+    profiles: [init]                         # invisible to plain `docker-compose up`
+    image: apache/hadoop:3.3.6
+    container_name: sqoop_installer
+    restart: "no"
+    user: root
+    entrypoint: ["/bin/bash", "/opt/scripts/sqoop_setup.sh"]
+    environment:
+      - HADOOP_HOME=/opt/hadoop
+      - CORE-SITE.XML_fs.defaultFS=${HDFS_DEFAULT_FS}
+      - SQOOP_BUNDLE=${SQOOP_BUNDLE}
+    volumes:
+      - sqoop_home:/opt/sqoop
+      - ./scripts/sqoop_setup.sh:/opt/scripts/sqoop_setup.sh:ro
+
+  # ── Namenode ───────────────────────────────────────────────────────────────
+  # No entrypoint override — image's own entrypoint writes core-site.xml.
+  # Sqoop is available at /opt/sqoop via the persistent sqoop_home volume.
+  # SQOOP_HOME + PATH set here so `sqoop` works in every shell / docker exec.
+  namenode:
+    image: apache/hadoop:3.3.6
+    container_name: namenode
+    hostname: namenode
+    command: ["hdfs", "namenode"]
+    ports:
+      - "9870:9870"
+      - "9000:9000"
+    environment:
+      - ENSURE_NAMENODE_DIR=${NAMENODE_DIR}
+      - CORE-SITE.XML_fs.defaultFS=${HDFS_DEFAULT_FS}
+      - SQOOP_HOME=/opt/sqoop/${SQOOP_BUNDLE}
+      - HADOOP_HOME=/opt/hadoop
+      - HADOOP_COMMON_HOME=/opt/hadoop
+      - HADOOP_MAPRED_HOME=/opt/hadoop
+      - HADOOP_CLASSPATH=/opt/sqoop/codegen
+      - HBASE_HOME=/opt/sqoop/stubs/hbase
+      - HIVE_HOME=/opt/sqoop/stubs/hive
+      - ZOOKEEPER_HOME=/opt/sqoop/stubs/zookeeper
+      - ZOOCFGDIR=/opt/sqoop/stubs/zookeeper/conf
+      - HCAT_HOME=/opt/sqoop/${SQOOP_BUNDLE}/hcatalog
+      - ACCUMULO_HOME=/opt/sqoop/${SQOOP_BUNDLE}/accumulo
+      - PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/opt/hadoop/bin:/opt/sqoop/${SQOOP_BUNDLE}/bin
+    volumes:
+      - hadoop_namenode:/opt/hadoop/data/name
+      - sqoop_home:/opt/sqoop              # Sqoop lives here after first init
+
+  # ── Datanode ───────────────────────────────────────────────────────────────
+  datanode:
+    image: apache/hadoop:3.3.6
+    container_name: datanode
+    command: ["hdfs", "datanode"]
+    environment:
+      - CORE-SITE.XML_fs.defaultFS=${HDFS_DEFAULT_FS}
+      - SQOOP_HOME=/opt/sqoop/${SQOOP_BUNDLE}
+      - HADOOP_HOME=/opt/hadoop
+      - HADOOP_COMMON_HOME=/opt/hadoop
+      - HADOOP_MAPRED_HOME=/opt/hadoop
+      - HADOOP_CLASSPATH=/opt/sqoop/codegen
+      - HBASE_HOME=/opt/sqoop/stubs/hbase
+      - HIVE_HOME=/opt/sqoop/stubs/hive
+      - ZOOKEEPER_HOME=/opt/sqoop/stubs/zookeeper
+      - ZOOCFGDIR=/opt/sqoop/stubs/zookeeper/conf
+      - HCAT_HOME=/opt/sqoop/${SQOOP_BUNDLE}/hcatalog
+      - ACCUMULO_HOME=/opt/sqoop/${SQOOP_BUNDLE}/accumulo
+      - PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/opt/hadoop/bin:/opt/sqoop/${SQOOP_BUNDLE}/bin
+    volumes:
+      - hadoop_datanode:/opt/hadoop/data/data
+      - sqoop_home:/opt/sqoop
+    depends_on:
+      - namenode
+
+  # ── Resource Manager ──────────────────────────────────────────────────────
+  resourcemanager:
+    image: apache/hadoop:3.3.6
+    container_name: resourcemanager
+    command: ["yarn", "resourcemanager"]
+    ports:
+      - "8088:8088"
+    environment:
+      - CORE-SITE.XML_fs.defaultFS=${HDFS_DEFAULT_FS}
+    depends_on:
+      - namenode
+
+  # ── Postgres ──────────────────────────────────────────────────────────────
+  postgres:
+    image: postgres:15-alpine
+    container_name: postgres
+    environment:
+      - POSTGRES_USER=${POSTGRES_USER}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
+      - POSTGRES_DB=${POSTGRES_DB}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_db_data:/var/lib/postgresql/data
+
+volumes:
+  hadoop_namenode:
+  hadoop_datanode:
+  postgres_db_data:
+  sqoop_home:                              # persists Sqoop across all restarts
